@@ -42,5 +42,9 @@ create policy household on public.expenses for all to authenticated using (publi
 create policy household on public.debts for all to authenticated using (public.is_household()) with check (public.is_household());
 create policy household on public.settings for all to authenticated using (public.is_household()) with check (public.is_household());
 
+-- صلاحية التطبيق على الجداول (الحماية من القواعد اللي فوق)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.expenses, public.debts, public.settings to authenticated;
+
 -- عشان اللي تسجله زوجتك يطلع عندك على طول
 alter publication supabase_realtime add table public.expenses, public.debts, public.settings;
