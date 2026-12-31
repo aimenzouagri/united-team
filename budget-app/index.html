@@ -180,7 +180,7 @@ dialog::backdrop{background:#0009}
 #login form{width:100%;max-width:360px;display:grid;gap:14px;text-align:center}
 #login h2{margin:0;font-size:32px}
 #login p{margin:0;opacity:.9}
-#login input{height:56px;border-radius:14px;border:0;font:inherit;font-size:22px;text-align:center;letter-spacing:.1em;background:var(--bg);color:var(--ink);padding:0 12px}
+#login input{height:56px;border-radius:14px;border:0;font:inherit;font-size:18px;text-align:center;background:var(--bg);color:var(--ink);padding:0 12px}
 #login button{min-height:56px;border-radius:14px;background:var(--on);color:var(--sl);font-weight:700;font-size:18px}
 #lerr{min-height:1.5em;font-weight:600}
 .logout{display:block;margin:18px auto 0;color:var(--mut);min-height:44px;font-size:14px}
@@ -323,9 +323,9 @@ dialog::backdrop{background:#0009}
 <div id="login" hidden>
  <form id="lf" autocomplete="on">
   <h2>ميزانية البيت</h2>
-  <p>اكتب رمز الدخول</p>
-  <input type="text" name="username" autocomplete="username" hidden>
-  <input id="lpw" type="password" autocomplete="current-password" aria-label="رمز الدخول" required>
+  <p>أول مرة بس على هالتلفون</p>
+  <input id="lem" type="email" name="username" autocomplete="username" inputmode="email" placeholder="الإيميل" aria-label="الإيميل" required dir="ltr">
+  <input id="lpw" type="password" autocomplete="current-password" placeholder="رمز الدخول" aria-label="رمز الدخول" required>
   <button type="submit" id="lgo">دخول</button>
   <div id="lerr" role="alert"></div>
  </form>
@@ -442,9 +442,11 @@ async function startSb(){
 document.addEventListener('visibilitychange',()=>{if(mode==='sb'&&document.visibilityState==='visible')loadAll().catch(()=>{})});
 $('lf').addEventListener('submit',async ev=>{
  ev.preventDefault();$('lerr').textContent='';$('lgo').disabled=true;
- const {error}=await sb.auth.signInWithPassword({email:C.email,password:$('lpw').value});
+ const em=(C.email||$('lem').value).trim().toLowerCase();
+ const {error}=await sb.auth.signInWithPassword({email:em,password:$('lpw').value});
  $('lgo').disabled=false;
- if(error){$('lerr').textContent=/fetch|network/i.test(error.message)?'ما في إنترنت. جرب مرة ثانية.':'الرمز غلط. جرب مرة ثانية.';$('lpw').select();return}
+ if(error){$('lerr').textContent=/fetch|network/i.test(error.message)?'ما في إنترنت. جرب مرة ثانية.':'الإيميل أو الرمز غلط. جرب مرة ثانية.';$('lpw').select();return}
+ try{localStorage.setItem('bud.em',em)}catch{}
  $('lpw').value='';startSb();
 });
 $('logout').addEventListener('click',async()=>{await sb.auth.signOut();location.reload()});
@@ -668,11 +670,11 @@ fromHash();render();
 if(hot?.ready)hot.ready(restore);
 (async()=>{
  const local=()=>{mode='local';setSt('البيانات محفوظة على هالجهاز بس.');loadLocal();$('fab').disabled=false};
- if(C.url&&C.key&&C.email&&window.supabase){
+ if(C.url&&C.key&&window.supabase){
   sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
   const {data}=await sb.auth.getSession();
   if(data.session)return startSb();
-  setSt('');$('login').hidden=false;setTimeout(()=>$('lpw').focus(),50);return;
+  setSt('');$('login').hidden=false;if(C.email)$('lem').hidden=true;else{try{$('lem').value=localStorage.getItem('bud.em')||''}catch{}}setTimeout(()=>($('lem').value||C.email?$('lpw'):$('lem')).focus(),50);return;
  }
  if(!window.claude?.use)return local();
  let d=null;try{d=await window.claude.use('db')}catch{}
