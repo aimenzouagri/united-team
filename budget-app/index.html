@@ -100,6 +100,8 @@ select.fld{appearance:auto}
 .row{display:flex;align-items:center;gap:12px;width:100%;text-align:start;padding:12px 4px;border-bottom:1px solid var(--line);border-radius:0;min-height:60px}
 .row:hover{background:var(--pan)}
 .dot{flex:none;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff}
+.row .pen{font-size:15px;color:var(--mut);opacity:.6}
+.hint{font-size:13px;color:var(--mut);margin:-4px 0 6px}
 .row .t{flex:1;display:grid;line-height:1.35}
 .row .t span{font-size:13px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .row .a{font-weight:600;font-size:17px;white-space:nowrap}
@@ -268,12 +270,14 @@ dialog::backdrop{background:#0009}
   <div class="alerts" id="alerts"></div>
   <button class="btn2" type="button" id="repb" style="margin-top:14px">تقرير هالشهر</button>
   <div class="sh"><h2>آخر المصاريف</h2><button type="button" data-go="list">شوف الكل</button></div>
+  <p class="hint">غلطت في مصروف؟ اضغط عليه وعدّله أو امحيه.</p>
   <div class="rows" id="recent"></div>
  </section>
 
  <section class="view" id="v-list">
   <h2>مصاريف الشهر</h2>
   <div class="chips" id="filt"></div>
+  <p class="hint">اضغط على أي مصروف عشان تعدّله أو تمحيه.</p>
   <div id="list"></div>
   <button class="btn2" id="copy" type="button" style="margin-top:16px">انسخ المصاريف كجدول</button>
  </section>
@@ -331,6 +335,7 @@ dialog::backdrop{background:#0009}
   <div id="dbox" hidden><div class="lab">أي دين؟</div><select class="fld" id="dsel"></select><p class="st" id="dnone" hidden>ما عندك ديون مسجلة. ضيف الدين أول من قسم «الديون».</p></div>
   <input class="fld" id="note2" type="text" placeholder="ملاحظة (اختياري): لولو، أدنوك…" aria-label="ملاحظة">
   <button class="save" id="go" type="submit">احفظ</button>
+  <p class="hint" id="edhint" hidden>غيّر المبلغ أو البند أو التاريخ واحفظ. لو حطيت المبلغ 0 ينمحى المصروف ويرجع المبلغ للميزانية.</p>
   <button class="delx" id="del" type="button" hidden>احذف هالمصروف</button>
  </form>
 </dialog>
@@ -613,7 +618,7 @@ addEventListener('hashchange',fromHash);
 
 /* render */
 const totals=()=>{const t={};for(const e of exps)t[e.cat]=(t[e.cat]||0)+(+e.amount||0);return t};
-const rowHTML=e=>{const c=catOf(e.cat),g=gOf(e.cat);return `<button class="row" type="button" data-edit="${esc(e.id)}"><span class="dot" style="background:${g[2]}">${esc((c?.n||'?').replace(/^ال/,'').slice(0,1))}</span><span class="t"><b>${esc(c?.n||e.cat)}</b><span>${esc(e.cat==='debtpay'?(debtName(e.debtId)+(e.note?' · '+e.note:'')):(e.note||dayName(e.date||'')))}</span></span><span class="a n">${fmt(+e.amount||0)}</span></button>`};
+const rowHTML=e=>{const c=catOf(e.cat),g=gOf(e.cat);return `<button class="row" type="button" data-edit="${esc(e.id)}"><span class="dot" style="background:${g[2]}">${esc((c?.n||'?').replace(/^ال/,'').slice(0,1))}</span><span class="t"><b>${esc(c?.n||e.cat)}</b><span>${esc(e.cat==='debtpay'?(debtName(e.debtId)+(e.note?' · '+e.note:'')):(e.note||dayName(e.date||'')))}</span></span><span class="a n">${fmt(+e.amount||0)}</span><span class="pen" aria-hidden="true">✎</span></button>`};
 const sorted=()=>[...exps].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.at||0)-(a.at||0));
 const emptyHTML=m=>`<div class="empty">${m}${canWrite?'<button type="button" data-add>سجّل أول مصروف</button>':''}</div>`;
 
@@ -761,7 +766,7 @@ function openAdd(e,pre){
  $('amt').value=e?String(e.amount):'';selCat=e?.cat||selCat;$('note2').value=e?.note||'';
  if(pre?.cat)selCat=pre.cat;
  selDate=e?.date||today();showAll=!QUICK.includes(selCat);
- $('del').hidden=!editId;$('del').classList.remove('sure');$('del').textContent='احذف هالمصروف';
+ $('del').hidden=!editId;$('edhint').hidden=!editId;$('del').classList.remove('sure');$('del').textContent='احذف هالمصروف';
  drawCats();drawDate();drawDebtSel(e?.debtId||pre?.debtId);$('add').showModal();
  if(!editId)setTimeout(()=>$('amt').focus(),60);
  snap();
@@ -777,14 +782,17 @@ $('fab').addEventListener('click',()=>openAdd());
 document.addEventListener('click',e=>{if(e.target.closest('[data-add]'))openAdd();const r=e.target.closest('[data-edit]');if(r){const x=exps.find(z=>z.id===r.dataset.edit);x&&openAdd(x)}});
 $('f').addEventListener('submit',async ev=>{
  ev.preventDefault();if(!mode||!canWrite)return;
- const a=num($('amt').value);if(!(a>0)){$('amt').focus();toast('اكتب المبلغ أول');return}
+ const a=num($('amt').value);
+ if(editId&&a===0){const id=editId,o=exps.find(x=>x.id===id);if(!o)return;const {id:_,...body}=o;
+  try{await delExp(id);$('add').close();toast(`انمحى المصروف ورجع ${fmt(o.amount)} للميزانية`,()=>saveExp(id,body).catch(err=>toast(failMsg(err))))}catch(err){toast(failMsg(err))}return}
+ if(!(a>0)){$('amt').focus();toast('اكتب المبلغ أول');return}
  const old=editId?exps.find(z=>z.id===editId):null;
  const e={amount:Math.round(a*100)/100,cat:selCat,note:$('note2').value.trim().slice(0,120),date:selDate,month:selDate.slice(0,7),at:old?.at||Date.now()};
  if(selCat==='cash_out'){const avail=cashBal()+(old?.cat==='cash_out'?+old.amount:0)-(old?.cat==='cash'?+old.amount:0);if(e.amount>avail){toast(`الكاش ما يكفي. الرصيد ${fmt(Math.max(0,avail))} درهم`);return}}
  if(selCat==='debtpay'){if(!$('dsel').value){toast('اختار الدين أول');return}e.debtId=$('dsel').value}
  $('go').disabled=true;
  try{await saveExp(editId,e);$('add').close();$('amt').value='';$('note2').value='';
-  toast(old?'انحفظ التعديل':addMsg(e));
+  toast(old?(old.amount!==e.amount?`انحفظ التعديل: ${fmt(old.amount)} صار ${fmt(e.amount)}`:'انحفظ التعديل'):addMsg(e));
   if(!inP(curP(),e.date))goToDate(e.date)}
  catch(err){toast(failMsg(err))}finally{$('go').disabled=false}
 });
@@ -803,7 +811,7 @@ function addMsg(e){
 $('del').addEventListener('click',async()=>{
  const b=$('del');if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='اضغط مرة ثانية للتأكيد';return}
  const id=editId,e=exps.find(x=>x.id===id);if(!e)return;const {id:_,...body}=e;
- try{await delExp(id);$('add').close();toast('انحذف المصروف',()=>saveExp(id,body).catch(err=>toast(failMsg(err))))}catch(err){toast(failMsg(err))}
+ try{await delExp(id);$('add').close();toast(`انمحى المصروف ورجع ${fmt(e.amount)} للميزانية`,()=>saveExp(id,body).catch(err=>toast(failMsg(err))))}catch(err){toast(failMsg(err))}
 });
 
 /* payday */

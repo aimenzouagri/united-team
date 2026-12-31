@@ -1,5 +1,5 @@
 // يخلي التطبيق يفتح بسرعة ويشتغل حتى لو الإنترنت ضعيف. البيانات نفسها دايمًا من قاعدة البيانات.
-const CACHE = 'budget-v7';
+const CACHE = 'budget-v8';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
