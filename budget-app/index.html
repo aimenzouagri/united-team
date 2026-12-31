@@ -4,7 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ميزانية البيت</title>
-<meta name="claude:search" content="A friendly monthly household budget app in Arabic, laid out like a mobile banking app with a home summary, an expenses list and a budget tab. A large plus button opens a sheet to log an expense by amount, category tile, day and note; tapping an expense edits or deletes it. Shows money left from the salary, a daily spending allowance, alerts for categories near their limit savings progress and a debts tab that tracks what is owed and paid, in white with slate blue panels and red alerts.">
+<meta name="theme-color" content="#2e6f8e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ميزانيتنا">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -168,6 +174,16 @@ dialog::backdrop{background:#0009}
 .dsum .r{color:var(--red)}.dsum .g{color:var(--grn)}
 .acts{display:grid;grid-template-columns:1fr auto;gap:8px}
 .ghost{min-height:50px;padding:0 14px;color:var(--mut);font-weight:600}
+/* login */
+#login{position:fixed;inset:0;z-index:30;background:var(--sl);color:var(--on);display:grid;place-items:center;padding:24px}
+#login[hidden]{display:none}
+#login form{width:100%;max-width:360px;display:grid;gap:14px;text-align:center}
+#login h2{margin:0;font-size:32px}
+#login p{margin:0;opacity:.9}
+#login input{height:56px;border-radius:14px;border:0;font:inherit;font-size:22px;text-align:center;letter-spacing:.1em;background:var(--bg);color:var(--ink);padding:0 12px}
+#login button{min-height:56px;border-radius:14px;background:var(--on);color:var(--sl);font-weight:700;font-size:18px}
+#lerr{min-height:1.5em;font-weight:600}
+.logout{display:block;margin:18px auto 0;color:var(--mut);min-height:44px;font-size:14px}
 /* toast */
 #toast{position:fixed;inset-inline:12px;bottom:calc(96px + env(safe-area-inset-bottom));margin:auto;max-width:480px;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;display:flex;justify-content:space-between;gap:14px;align-items:center;font-size:15px;opacity:0;transform:translateY(8px);pointer-events:none;transition:.2s;z-index:20}
 #toast.on{opacity:1;transform:none;pointer-events:auto}
@@ -242,6 +258,7 @@ dialog::backdrop{background:#0009}
    <p><b>التوفير:</b> أول ما ينزل الراتب حوّل مبالغ التوفير وسجّلها هني تحت بنود التوفير.</p>
    <p><b>كل مصروف تسجله</b> ينخصم من بنده ومن الباقي من الراتب على طول.</p>
   </div>
+  <button class="logout" id="logout" type="button" hidden>تسجيل خروج من هالجهاز</button>
  </section>
 </main>
 
@@ -303,8 +320,21 @@ dialog::backdrop{background:#0009}
  </form>
 </dialog>
 
+<div id="login" hidden>
+ <form id="lf" autocomplete="on">
+  <h2>ميزانية البيت</h2>
+  <p>اكتب رمز الدخول</p>
+  <input type="text" name="username" autocomplete="username" hidden>
+  <input id="lpw" type="password" autocomplete="current-password" aria-label="رمز الدخول" required>
+  <button type="submit" id="lgo">دخول</button>
+  <div id="lerr" role="alert"></div>
+ </form>
+</div>
+
 <div id="toast" role="status" aria-live="polite"><span id="tmsg"></span><button id="tundo" type="button" hidden>تراجع</button></div>
 
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js"></script>
 <script>
 {
 const CATS=[
@@ -359,6 +389,7 @@ $('tundo').addEventListener('click',()=>{const f=undoFn;undoFn=null;$('toast').c
 const localAll=()=>L.get('bud.exp',[]);
 function loadLocal(){const c=L.get('bud.cfg',null);if(c)cfg={salary:c.salary??DEF_SAL,budgets:{...(c.budgets||{})}};exps=localAll().filter(e=>e.month===month);savAll=localAll().filter(e=>SAVE_IDS.includes(e.cat)||e.cat==='debtpay');debts=L.get('bud.debts',[]);render()}
 function subscribe(){
+ if(mode==='sb')return derive();
  if(mode!=='db')return loadLocal();
  unsubE&&unsubE();clearTimeout(loadT);
  loadT=setTimeout(()=>setSt('البيانات ما وصلت بعد. ممكن اللي ظاهر قديم.'),10000);
@@ -369,13 +400,55 @@ function subscribe(){
  },()=>{clearTimeout(loadT);setSt('ما قدرنا نوصل للبيانات. سكّر الصفحة وافتحها بعد شوي.')});
 }
 async function saveExp(id,e){
+ if(mode==='sb'){const row=toRow(e);const q=id?sb.from('expenses').upsert({id,...row}).select().single():sb.from('expenses').insert(row).select().single();const {data,error}=await q;if(error)throw error;putLocal('exp',fromRow(data));return data.id}
  if(mode==='db'){const ref=id?db.collection('expenses').doc(id):db.collection('expenses').doc();await ref.set(e);return ref.id}
  const all=localAll().filter(x=>x.id!==id);id=id||Date.now().toString(36)+Math.random().toString(36).slice(2,7);all.push({id,...e});L.set('bud.exp',all);loadLocal();return id;
 }
-async function delExp(id){if(mode==='db')return db.collection('expenses').doc(id).delete();L.set('bud.exp',localAll().filter(e=>e.id!==id));loadLocal()}
-async function saveCfg(c){if(mode==='db')return db.doc('config/budget').set(c);L.set('bud.cfg',c);cfg=c;render()}
+async function delExp(id){if(mode==='sb'){const {error}=await sb.from('expenses').delete().eq('id',id);if(error)throw error;dropLocal('exp',id);return}if(mode==='db')return db.collection('expenses').doc(id).delete();L.set('bud.exp',localAll().filter(e=>e.id!==id));loadLocal()}
+async function saveCfg(c){if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'budget',salary:c.salary,budgets:c.budgets});if(error)throw error;cfg=c;render();return}if(mode==='db')return db.doc('config/budget').set(c);L.set('bud.cfg',c);cfg=c;render()}
 const setSt=t=>$('st').textContent=t;
-function failMsg(err){if(err?.code==='invalid_argument'){canWrite=false;$('fab').disabled=true;return 'ما عندك صلاحية تعدل على هالميزانية.'}if(err?.code==='quota_exceeded')return 'المساحة امتلت. احذف مصاريف قديمة.';return 'ما انحفظ. جرب مرة ثانية.'}
+
+/* supabase */
+const C=window.BUDGET_CONFIG||{};
+let sb=null,allExp=[];
+const toRow=e=>({amount:e.amount,cat:e.cat,note:e.note||'',date:e.date,month:e.month,at:e.at,debt_id:e.debtId||null});
+const fromRow=r=>{const e={id:r.id,amount:+r.amount,cat:r.cat,note:r.note||'',date:r.date,month:r.month,at:+r.at};if(r.debt_id)e.debtId=r.debt_id;return e};
+const dFromRow=r=>({id:r.id,name:r.name,total:+r.total,note:r.note||'',at:+r.at});
+function derive(){exps=allExp.filter(e=>e.month===month);savAll=allExp.filter(e=>SAVE_IDS.includes(e.cat)||e.cat==='debtpay');render()}
+function putLocal(k,x){if(k==='exp'){allExp=allExp.filter(e=>e.id!==x.id);allExp.push(x);derive()}else{debts=debts.filter(d=>d.id!==x.id);debts.push(x);render()}}
+function dropLocal(k,id){if(k==='exp'){allExp=allExp.filter(e=>e.id!==id);derive()}else{debts=debts.filter(d=>d.id!==id);render()}}
+async function loadAll(){
+ const [e,d,c]=await Promise.all([sb.from('expenses').select('*').limit(10000),sb.from('debts').select('*'),sb.from('settings').select('*').eq('id','budget').maybeSingle()]);
+ const err=e.error||d.error||c.error;if(err)throw err;
+ allExp=e.data.map(fromRow);debts=d.data.map(dFromRow);
+ if(c.data)cfg={salary:+c.data.salary||DEF_SAL,budgets:{...(c.data.budgets||{})}};
+ setSt('');derive();
+}
+let rt=null;
+function live(){
+ rt&&sb.removeChannel(rt);
+ rt=sb.channel('budget').on('postgres_changes',{event:'*',schema:'public'},p=>{
+  const t=p.table,del=p.eventType==='DELETE',r=del?p.old:p.new;
+  if(t==='expenses')del?dropLocal('exp',r.id):putLocal('exp',fromRow(r));
+  else if(t==='debts')del?dropLocal('debt',r.id):putLocal('debt',dFromRow(r));
+  else if(t==='settings'&&!del&&r.id==='budget'){cfg={salary:+r.salary||DEF_SAL,budgets:{...(r.budgets||{})}};render()}
+ }).subscribe();
+}
+async function startSb(){
+ $('login').hidden=true;mode='sb';$('logout').hidden=false;setSt('جاري تحميل البيانات…');
+ try{await loadAll()}catch(err){setSt('ما قدرنا نوصل للبيانات. تأكد من الإنترنت.');return}
+ live();$('fab').disabled=false;
+}
+document.addEventListener('visibilitychange',()=>{if(mode==='sb'&&document.visibilityState==='visible')loadAll().catch(()=>{})});
+$('lf').addEventListener('submit',async ev=>{
+ ev.preventDefault();$('lerr').textContent='';$('lgo').disabled=true;
+ const {error}=await sb.auth.signInWithPassword({email:C.email,password:$('lpw').value});
+ $('lgo').disabled=false;
+ if(error){$('lerr').textContent=/fetch|network/i.test(error.message)?'ما في إنترنت. جرب مرة ثانية.':'الرمز غلط. جرب مرة ثانية.';$('lpw').select();return}
+ $('lpw').value='';startSb();
+});
+$('logout').addEventListener('click',async()=>{await sb.auth.signOut();location.reload()});
+function failMsg(err){if(mode==='sb'&&err){if(/JWT|auth|401|row-level/i.test(err.message||''))return 'انتهت الجلسة. سكّر التطبيق وافتحه وادخل الرمز مرة ثانية.';return 'ما انحفظ. تأكد من الإنترنت وجرب مرة ثانية.'}if(err?.code==='invalid_argument'){canWrite=false;$('fab').disabled=true;return 'ما عندك صلاحية تعدل على هالميزانية.'}if(err?.code==='quota_exceeded')return 'المساحة امتلت. احذف مصاريف قديمة.';return 'ما انحفظ. جرب مرة ثانية.'}
 
 /* navigation */
 function go(v){view=v;for(const s of document.querySelectorAll('.view'))s.classList.toggle('on',s.id==='v-'+v);for(const b of document.querySelectorAll('nav .tab'))b.dataset.go===v?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');history.replaceState(null,'',v==='home'?location.pathname+location.search:'#'+v);scrollTo(0,0)}
@@ -461,6 +534,7 @@ function renderMot(t,spent,saved,planSpend,planSave,isCur,y,m){
  $('motMsg').textContent=msg;$('motTag').textContent=tag;
 }
 function subSave(){
+ if(mode==='sb')return;
  if(mode!=='db'){savAll=localAll().filter(e=>SAVE_IDS.includes(e.cat)||e.cat==='debtpay');return}
  db.collection('expenses').where('cat','in',[...SAVE_IDS,'debtpay']).onSnapshot(s=>{savAll=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
 }
@@ -478,14 +552,16 @@ function renderDebts(){
   return `<div class="debt${done?' done':''}"><div class="dh"><b>${esc(d.name)}</b><span class="rem">${done?'انسدّ ✓':`باقي <span class="n">${fmt(r)}</span>`}</span></div><div class="bar"><b style="width:${t?Math.min(100,p/t*100):0}%"></b></div><small>سدّدت <span class="n">${fmt(p)}</span> من <span class="n">${fmt(t)}</span>${d.note?' · '+esc(d.note):''}</small><div class="da">${done?'':`<button class="pay" type="button" data-pay="${esc(d.id)}">سدّد دفعة</button>`}<button class="ed" type="button" data-dedit="${esc(d.id)}">تعديل</button></div></div>`}).join('');
 }
 function subDebts(){
+ if(mode==='sb')return;
  if(mode!=='db'){debts=L.get('bud.debts',[]);return}
  db.collection('debts').onSnapshot(s=>{debts=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
 }
 async function saveDebt(id,d){
+ if(mode==='sb'){const row={name:d.name,total:d.total,note:d.note,at:d.at};const q=id?sb.from('debts').upsert({id,...row}).select().single():sb.from('debts').insert(row).select().single();const {data,error}=await q;if(error)throw error;putLocal('debt',dFromRow(data));return}
  if(mode==='db'){const ref=id?db.collection('debts').doc(id):db.collection('debts').doc();await ref.set(d);return}
  const all=L.get('bud.debts',[]).filter(x=>x.id!==id);all.push({id:id||Date.now().toString(36)+Math.random().toString(36).slice(2,6),...d});L.set('bud.debts',all);loadLocal();
 }
-async function delDebt(id){if(mode==='db')return db.collection('debts').doc(id).delete();L.set('bud.debts',L.get('bud.debts',[]).filter(x=>x.id!==id));loadLocal()}
+async function delDebt(id){if(mode==='sb'){const {error}=await sb.from('debts').delete().eq('id',id);if(error)throw error;dropLocal('debt',id);return}if(mode==='db')return db.collection('debts').doc(id).delete();L.set('bud.debts',L.get('bud.debts',[]).filter(x=>x.id!==id));loadLocal()}
 let dEdit=null;
 function openDebt(d){if(!canWrite)return;dEdit=d?.id||null;$('ddt').textContent=d?'تعديل الدين':'دين جديد';$('dname').value=d?.name||'';$('dtotal').value=d?String(d.total):'';$('dnote').value=d?.note||'';$('ddel').hidden=!d;$('ddel').classList.remove('sure');$('ddel').textContent='احذف الدين';$('ddlg').showModal();if(!d)setTimeout(()=>$('dname').focus(),60)}
 $('adddebt').addEventListener('click',()=>openDebt());
@@ -592,6 +668,12 @@ fromHash();render();
 if(hot?.ready)hot.ready(restore);
 (async()=>{
  const local=()=>{mode='local';setSt('البيانات محفوظة على هالجهاز بس.');loadLocal();$('fab').disabled=false};
+ if(C.url&&C.key&&C.email&&window.supabase){
+  sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
+  const {data}=await sb.auth.getSession();
+  if(data.session)return startSb();
+  setSt('');$('login').hidden=false;setTimeout(()=>$('lpw').focus(),50);return;
+ }
  if(!window.claude?.use)return local();
  let d=null;try{d=await window.claude.use('db')}catch{}
  if(!d)return local();
@@ -602,5 +684,6 @@ if(hot?.ready)hot.ready(restore);
 })();
 }
 </script>
+<script>if('serviceWorker'in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))</script>
 </body>
 </html>
