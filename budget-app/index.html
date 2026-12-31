@@ -379,6 +379,19 @@ dialog::backdrop{background:#0009}
  </form>
 </dialog>
 
+<dialog id="bdlg" aria-labelledby="bdt">
+ <form class="sh2" id="bf" autocomplete="off">
+  <div class="grab"></div>
+  <header><h2 id="bdt">تعديل</h2><button class="x" type="button" id="bdx" aria-label="سكّر">×</button></header>
+  <label><div class="lab">مبلغ الدفعة (درهم)</div><input class="fld" id="btot" type="text" inputmode="decimal" style="direction:ltr;text-align:right"></label>
+  <label><div class="lab">تندفع كل كم شهر؟</div><input class="fld" id="bmon" type="text" inputmode="numeric" style="direction:ltr;text-align:right"></label>
+  <label><div class="lab">تاريخ الدفعة الجاية</div><input class="fld" id="bnext" type="date"></label>
+  <label><div class="lab">كم حاجز لها الحين؟ (درهم)</div><input class="fld" id="bres" type="text" inputmode="decimal" style="direction:ltr;text-align:right"></label>
+  <p class="st" id="bhint" style="margin:0"></p>
+  <button class="save" type="submit">احفظ</button>
+ </form>
+</dialog>
+
 <dialog id="rdlg" aria-labelledby="rdt">
  <div class="sh2">
   <div class="grab"></div>
@@ -410,7 +423,11 @@ const CATS=[
  {id:'util',n:'الماي والكهربا',b:450,g:'fixed'},
  {id:'net',n:'الإنترنت',b:200,g:'fixed'},
  {id:'phone',n:'التلفونات',b:100,g:'fixed'},
+ {id:'parking',n:'باركينج البيت',b:67,g:'fixed'},
+ {id:'iqama',n:'إقامة وتأمين',b:0,g:'fixed'},
  {id:'fuel',n:'البترول',b:700,g:'car'},
+ {id:'darb',n:'درب',b:0,g:'car'},
+ {id:'fines',n:'مخالفات',b:0,g:'car'},
  {id:'carfund',n:'تأمين وصيانة السيارة',b:350,g:'car'},
  {id:'groc',n:'مقاضي البيت',b:2000,g:'home'},
  {id:'milk',n:'حليب البنت',b:600,g:'baby'},
@@ -449,7 +466,7 @@ const dayName=d=>{if(d===today())return 'اليوم';if(d===daysAgo(1))return '�
 
 let month=today().slice(0,7),cfg={salary:DEF_SAL,budgets:{}},exps=[],paydays=[],cyc=null;
 let mode=null,db=null,unsubE=null,loadT=null,canWrite=true,filter='all',view='home';
-const bud=id=>{const v=cfg.budgets?.[id];return typeof v==='number'?v:catOf(id).b};
+const bud=id=>{const B=bills.find(x=>x.id===id);if(B)return share(B);const v=cfg.budgets?.[id];return typeof v==='number'?v:catOf(id).b};
 
 /* toast */
 let tT=null,undoFn=null;
@@ -459,7 +476,35 @@ $('tundo').addEventListener('click',()=>{const f=undoFn;undoFn=null;$('toast').c
 /* storage */
 const localAll=()=>L.get('bud.exp',[]);
 let allExp=[];
-function loadLocal(){const c=L.get('bud.cfg',null);if(c)cfg={salary:c.salary??DEF_SAL,budgets:{...(c.budgets||{})}};allExp=localAll();paydays=L.get('bud.pay',[]);cashOpen=+L.get('bud.cashopen',0)||0;debts=L.get('bud.debts',[]);derive()}
+/* periodic bills (rent every 3 months, parking every 6) */
+const BILL_IDS=['rent','parking'];
+const BILLS_DEF=[{id:'rent',total:12500,months:3,next:'2027-02-02',opening:0,since:'2026-12-31'},{id:'parking',total:400,months:6,next:'2027-01-12',opening:0,since:'2026-12-31'}];
+let bills=BILLS_DEF.map(x=>({...x}));
+const mergeBills=l=>BILLS_DEF.map(d=>({...d,...((Array.isArray(l)?l:[]).find(x=>x&&x.id===d.id)||{})}));
+const share=B=>Math.round(B.total/B.months);
+const addMonths=(d,k)=>{const [y,m,dd]=d.split('-').map(Number);return ymd(new Date(y,m-1+k,dd))};
+const useOf=(c,P,t)=>{const B=bills.find(x=>x.id===c.id);return B&&coversBill(P,B)?share(B):(t[c.id]||0)};
+const coversBill=(P,B)=>P.end?P.end>B.since:true;
+function billState(B){
+ const td=today(),rs=B.reset||null;
+ const L=plist();let acc;
+ if(L.length)acc=L.filter(P=>coversBill(P,B)&&P.start<=td).map(P=>P.start<B.since?B.since:P.start);
+ else{acc=[];let [y,m]=B.since.split('-').map(Number);const [y2,m2]=td.split('-').map(Number);while(y<y2||(y===y2&&m<=m2)){const d=`${y}-${pad(m)}-01`;acc.push(d<B.since?B.since:d);m++;if(m>12){m=1;y++}}}
+ if(rs)acc=acc.filter(d=>d>rs.date);
+ const pays=savAll.filter(e=>e.cat===B.id&&e.date>=B.since),paid=pays.reduce((a,e)=>a+(+e.amount||0),0);
+ const ev=[...acc.map(d=>({d,a:share(B),k:0})),...pays.filter(e=>!rs||(+e.at||0)>rs.at).map(e=>({d:e.date,a:-(+e.amount||0),k:1}))].sort((x,y)=>x.d.localeCompare(y.d)||x.k-y.k);
+ let reserve=rs?+rs.value:(+B.opening||0);for(const e of ev)reserve=Math.max(0,reserve+e.a);
+ const ap=pays.filter(e=>e.date>=addDays(B.next,-31)).reduce((a,e)=>a+(+e.amount||0),0),k=Math.floor((ap+0.5)/B.total);
+ const next=addMonths(B.next,k*B.months),dueAmt=Math.round(B.total-(ap-k*B.total)),daysTo=dayDiff(td,next);
+ const salariesLeft=Math.max(0,Math.floor(daysTo/30.4));
+ return {paid,reserve,next,dueAmt,daysTo,short:Math.max(0,dueAmt-reserve-share(B)*salariesLeft),salariesLeft};
+}
+async function saveBills(l){
+ if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'bills',salary:null,budgets:{list:l}});if(error)throw error}
+ else L.set('bud.bills',l);
+ bills=mergeBills(l);render();
+}
+function loadLocal(){const c=L.get('bud.cfg',null);if(c)cfg={salary:c.salary??DEF_SAL,budgets:{...(c.budgets||{})}};allExp=localAll();paydays=L.get('bud.pay',[]);cashOpen=+L.get('bud.cashopen',0)||0;bills=mergeBills(L.get('bud.bills',[]));debts=L.get('bud.debts',[]);derive()}
 function subscribe(){
  if(mode==='sb')return derive();
  if(mode!=='db')return loadLocal();
@@ -522,7 +567,8 @@ async function loadAll(){
  const [e,d,c]=await Promise.all([sb.from('expenses').select('*').limit(10000),sb.from('debts').select('*'),sb.from('settings').select('*')]);
  const err=e.error||d.error||c.error;if(err)throw err;
  allExp=e.data.map(fromRow);debts=d.data.map(dFromRow);
- const cb=c.data.find(r=>r.id==='budget'),cp=c.data.find(r=>r.id==='paydays'),cc=c.data.find(r=>r.id==='cash');
+ const cb=c.data.find(r=>r.id==='budget'),cp=c.data.find(r=>r.id==='paydays'),cc=c.data.find(r=>r.id==='cash'),cbl=c.data.find(r=>r.id==='bills');
+ bills=mergeBills(cbl?.budgets?.list);
  cashOpen=+cc?.budgets?.opening||0;
  if(cb)cfg={salary:+cb.salary||DEF_SAL,budgets:{...(cb.budgets||{})}};
  paydays=Array.isArray(cp?.budgets?.list)?cp.budgets.list:[];
@@ -536,6 +582,7 @@ function live(){
   if(t==='expenses')del?dropLocal('exp',r.id):putLocal('exp',fromRow(r));
   else if(t==='debts')del?dropLocal('debt',r.id):putLocal('debt',dFromRow(r));
   else if(t==='settings'&&!del&&r.id==='budget'){cfg={salary:+r.salary||DEF_SAL,budgets:{...(r.budgets||{})}};derive()}
+  else if(t==='settings'&&!del&&r.id==='bills'){bills=mergeBills(r.budgets?.list);render()}
   else if(t==='settings'&&!del&&r.id==='cash'){cashOpen=+r.budgets?.opening||0;render()}
   else if(t==='settings'&&!del&&r.id==='paydays'){paydays=Array.isArray(r.budgets?.list)?r.budgets.list:[];derive()}
  }).subscribe();
@@ -576,7 +623,7 @@ function render(){
  $('payc').hidden=!(P.isCur&&payDue());
  if(!paydays.length)$('payTxt').textContent='سجّل يوم وصول الراتب، والتطبيق يحسب الشهر من راتب لراتب.';else $('payTxt').textContent='سجّله عشان يبدأ شهر جديد ويطلع لك تقرير الشهر اللي راح.';
  const t=totals();let spent=0,saved=0,planSpend=0,planSave=0;
- let extra=0,cashOut=0;for(const c of CATS){const s=t[c.id]||0;if(c.id==='cash_out'){cashOut+=s;continue}if(c.g==='save'||c.id==='cash'){saved+=s;planSave+=bud(c.id)}else{spent+=s;planSpend+=bud(c.id);if(c.g==='extra')extra+=s}}
+ let extra=0,cashOut=0;for(const c of CATS){const s=useOf(c,P,t);if(c.id==='cash_out'){cashOut+=s;continue}if(c.g==='save'||c.id==='cash'){saved+=s;planSave+=bud(c.id)}else{spent+=s;planSpend+=bud(c.id);if(c.g==='extra')extra+=s}}
  const left=INC+cashOut-spent-saved;
  $('left').textContent=fmt(left);$('hero').classList.toggle('neg',left<0);
  $('used').style.width=Math.min(100,Math.max(0,(spent+saved)/INC*100))+'%';
@@ -592,7 +639,9 @@ function render(){
  const tot=Math.max(1,dayDiff(P.start,P.expEnd)+1),frac=isCur?Math.min(1,(dayDiff(P.start,today())+1)/tot):1;
  renderMot(t,spent-extra,saved,planSpend,planSave,isCur,frac);renderDebts();
  const al=[];
- for(const c of CATS){if(c.g==='save'||c.g==='cash')continue;const s=t[c.id]||0,b=bud(c.id);if(!b)continue;
+ for(const B of bills){const c=catOf(B.id),st=billState(B);if(st.daysTo<=21){const when=st.daysTo<0?`تأخرت ${-st.daysTo} يوم`:st.daysTo===0?'اليوم':`بعد ${st.daysTo} يوم`;
+  al.push(`<div class="alert${st.short>0?' r':''}"><span>دفعة <b>${esc(c.n)}</b> <b class="n">${fmt(st.dueAmt)}</b> ${when} (${esc(dLabel(st.next))}). المحجوز <b class="n">${fmt(Math.max(0,st.reserve))}</b>${st.short>0?`، ناقص <b class="n">${fmt(st.short)}</b>. دبّره من الكاش أو التوفير.`:'. يكفي ✓'}</span></div>`)}}
+ for(const c of CATS){if(c.g==='save'||c.g==='cash'||BILL_IDS.includes(c.id))continue;const s=t[c.id]||0,b=bud(c.id);if(!b)continue;
   if(s>b)al.push(`<div class="alert r"><span><b>${esc(c.n)}</b> زاد <span class="n">${fmt(s-b)}</span> درهم عن الميزانية.</span></div>`);
   else if(s/b>=.85&&!['rent','util','net','phone','carfund'].includes(c.id))al.push(`<div class="alert"><span><b>${esc(c.n)}</b> وصل <span class="n">${Math.round(s/b*100)}%</span>. باقي <span class="n">${fmt(b-s)}</span> درهم بس.</span></div>`)}
  if(extra>0)al.push(`<div class="alert"><span>صرفت <b class="n">${fmt(extra)}</b> درهم برا الخطة هالشهر (استثنائي وسداد ديون).</span></div>`);
@@ -611,8 +660,9 @@ function render(){
   $('list').innerHTML=`<div class="rows">${h}</div>`}
 
  $('cats').innerHTML=GROUPS.map(([g,gn,col])=>{if(g==='cash')return `<div class="grp"><div class="gh"><h3><i style="background:${col}"></i>${gn}</h3><span>الرصيد <b class="n">${fmt(cashBal())}</b></span></div><div class="cat"><div class="cl"><span>حطيت هالشهر</span><span class="rem n">${fmt(t.cash||0)}</span></div></div><div class="cat"><div class="cl"><span>سحبت هالشهر</span><span class="rem n">${fmt(t.cash_out||0)}</span></div><small>اللي تسحبه يرجع لمصروف الشهر.</small></div></div>`;const cs=CATS.filter(c=>c.g===g);
-  const gs=cs.reduce((a,c)=>a+(t[c.id]||0),0),gb=cs.reduce((a,c)=>a+bud(c.id),0);
+  const gs=cs.reduce((a,c)=>a+useOf(c,P,t),0),gb=cs.reduce((a,c)=>a+bud(c.id),0);
   return `<div class="grp"><div class="gh"><h3><i style="background:${col}"></i>${gn}</h3><span>${g==='extra'?`<span class="n">${fmt(gs)}</span> هالشهر`:`<span class="n">${fmt(gs)}</span> من <span class="n">${fmt(gb)}</span>`}</span></div>`+cs.map(c=>{
+   if(BILL_IDS.includes(c.id))return billRow(c);
    const s=t[c.id]||0,b=bud(c.id),save=g==='save';
    if(g==='extra')return `<div class="cat"><div class="cl"><span>${c.n}</span><span class="rem"><span class="n">${fmt(s)}</span></span></div><small>برا الخطة. ينخصم من الباقي من الراتب.</small></div>`;
    if(!save&&!b)return `<div class="cat"><div class="cl"><span>${c.n}</span><span class="rem">صرفت <span class="n">${fmt(s)}</span></span></div><small>بدون مبلغ محدد. تقدر تحط له مبلغ من «عدّل الميزانية والراتب».</small></div>`;
@@ -621,10 +671,13 @@ function render(){
       const rem=save?(s>=b?'اكتمل ✓':`باقي تحوّل ${fmt(b-s)}`):(over?`زاد ${fmt(s-b)}`:`باقي ${fmt(b-s)}`);
    return `<div class="cat${over?' over':''}${warn?' warn':''}${save?' save':''}"><div class="cl"><span>${c.n}</span><span class="rem">${rem}</span></div><div class="bar"><b style="width:${p}%"></b></div><small>${save?'حوّلت':'صرفت'} <span class="n">${fmt(s)}</span> من <span class="n">${fmt(b)}</span></small></div>`}).join('')+`</div>`}).join('');
 }
+function billRow(c){const B=bills.find(x=>x.id===c.id),st=billState(B),r=Math.max(0,st.reserve),pc=st.dueAmt?Math.min(100,r/st.dueAmt*100):0;
+ const tail=st.short>0?`<small style="color:var(--red);font-weight:600">لو كملت تحجز ${fmt(share(B))} كل راتب بيكون ناقص ${fmt(st.short)} وقت الدفعة.</small>`:`<small style="color:var(--grn)">بتلحق تجمع المبلغ قبل الموعد ✓</small>`;
+ return `<div class="cat save"><div class="cl"><span>${c.n}</span><span class="rem">يتحجز <span class="n">${fmt(share(B))}</span> كل راتب</span></div><div class="bar"><b style="width:${pc}%"></b></div><small>المحجوز <span class="n">${fmt(r)}</span> من <span class="n">${fmt(st.dueAmt)}</span> · الدفعة الجاية ${esc(dLabel(st.next))} (${st.daysTo<0?'متأخرة':'بعد '+st.daysTo+' يوم'})</small><br>${tail}<div class="da" style="margin-top:6px"><button class="pay" type="button" data-billpay="${c.id}">دفعت الدفعة</button><button class="ed" type="button" data-bill="${c.id}">تعديل</button></div></div>`}
 $('filt').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(b){filter=b.dataset.f;render()}});
 
 /* motivation */
-const SAVE_IDS=CATS.filter(c=>c.g==='save').map(c=>c.id),ALL_IDS=[...SAVE_IDS,'debtpay','cash','cash_out'];
+const SAVE_IDS=CATS.filter(c=>c.g==='save').map(c=>c.id),ALL_IDS=[...SAVE_IDS,'debtpay','cash','cash_out','rent','parking'];
 let cashOpen=0;
 const cashBal=()=>cashOpen+savAll.reduce((a,e)=>a+(e.cat==='cash'?+e.amount:e.cat==='cash_out'?-e.amount:0),0);
 let savAll=[];
@@ -739,6 +792,7 @@ function addMsg(e){
  const c=catOf(e.cat);if(!inP(curP(),e.date))return `انخصم ${fmt(e.amount)} من ${c.n}`;
  const s=exps.filter(x=>x.cat===e.cat).reduce((a,x)=>a+(+x.amount||0),0)+(exps.some(x=>x.at===e.at&&x.cat===e.cat)?0:e.amount),b=bud(e.cat);
  if(e.cat==='debtpay'){const d=debts.find(x=>x.id===e.debtId),r=d?Math.max(0,(+d.total||0)-paidOf(d.id)-(savAll.some(x=>x.at===e.at&&x.cat==='debtpay')?0:e.amount)):0;return r<=0?`كفو! انسدّ «${d?.name||'الدين'}» بالكامل`:`انخصم ${fmt(e.amount)} من «${d?.name||'الدين'}». باقي ${fmt(r)}`}
+ if(BILL_IDS.includes(e.cat)){const st=billState(bills.find(x=>x.id===e.cat));return `دفعت ${fmt(e.amount)} لـ${c.n} من المحجوز. الدفعة الجاية ${dLabel(st.next)}`}
  if(e.cat==='cash')return `انحط ${fmt(e.amount)} في الكاش. صار عندكم ${fmt(cashBal())} درهم`;
  if(e.cat==='cash_out')return `سحبت ${fmt(e.amount)} من الكاش ورجعت لمصروف الشهر. باقي بالكاش ${fmt(cashBal())}`;
  if(e.cat==='extra')return `انخصم ${fmt(e.amount)} كمصروف استثنائي من الباقي من الراتب`;
@@ -783,12 +837,27 @@ $('cdx').addEventListener('click',()=>$('cdlg').close());
 $('cf').addEventListener('submit',async ev=>{ev.preventDefault();const v=num($('camt').value);if(!(v>=0)){$('camt').focus();return}
  try{await saveCashOpen(Math.round((v-(cashBal()-cashOpen))*100)/100);$('cdlg').close();toast(`انحفظ: عندكم ${fmt(v)} درهم كاش`)}catch(err){toast(failMsg(err))}});
 
+/* bill actions */
+let bEdit=null;
+document.addEventListener('click',e=>{const p=e.target.closest('[data-billpay]');if(p){const B=bills.find(x=>x.id===p.dataset.billpay),st=billState(B);openAdd(null,{cat:B.id});$('amt').value=String(st.dueAmt);return}
+ const b=e.target.closest('[data-bill]');if(!b||!canWrite)return;const B=bills.find(x=>x.id===b.dataset.bill);bEdit=B.id;const st=billState(B);
+ $('bdt').textContent='تعديل '+catOf(B.id).n;$('btot').value=String(B.total);$('bmon').value=String(B.months);$('bnext').value=st.next;$('bres').value=String(Math.max(0,Math.round(st.reserve)));
+ $('bhint').textContent=`يتحجز ${fmt(share(B))} من كل راتب.`;$('bdlg').showModal()});
+$('bf').addEventListener('input',()=>{const t=num($('btot').value),m=parseInt($('bmon').value);if(t>0&&m>0)$('bhint').textContent=`يتحجز ${fmt(Math.round(t/m))} من كل راتب.`});
+$('bdx').addEventListener('click',()=>$('bdlg').close());
+$('bf').addEventListener('submit',async ev=>{ev.preventDefault();const B=bills.find(x=>x.id===bEdit);const t=num($('btot').value),m=parseInt($('bmon').value),nx=$('bnext').value,rs=num($('bres').value);
+ if(!(t>0)){$('btot').focus();return}if(!(m>=1&&m<=24)){$('bmon').focus();return}if(!nx){$('bnext').focus();return}if(!(rs>=0)){$('bres').focus();return}
+ const nb={...B,total:Math.round(t),months:m,next:nx,reset:{date:today(),value:Math.round(rs),at:Date.now()}};
+ /* payments already logged for the new due date shouldn't count against it */
+ const l=bills.map(x=>x.id===B.id?nb:x);
+ try{await saveBills(l);$('bdlg').close();toast('انحفظ')}catch(err){toast(failMsg(err))}});
+
 /* report */
 let repText='';
 function stats(P){
  const ex=allExp.filter(e=>inP(P,e.date)),t={};for(const e of ex)t[e.cat]=(t[e.cat]||0)+(+e.amount||0);
  let spent=0,saved=0,extra=0,debt=0,planSpend=0,planSave=0,cashOut=0;
- for(const c of CATS){const s=t[c.id]||0;if(c.id==='cash_out'){cashOut+=s;continue}if(c.g==='save'||c.id==='cash'){saved+=s;planSave+=bud(c.id)}else if(c.id==='debtpay')debt+=s;else if(c.g==='extra')extra+=s;else{spent+=s;planSpend+=bud(c.id)}}
+ for(const c of CATS){const s=useOf(c,P,t);if(c.id==='cash_out'){cashOut+=s;continue}if(c.g==='save'||c.id==='cash'){saved+=s;planSave+=bud(c.id)}else if(c.id==='debtpay')debt+=s;else if(c.g==='extra')extra+=s;else{spent+=s;planSpend+=bud(c.id)}}
  return {ex,t,spent,saved,extra,debt,planSpend,planSave,cashOut,left:P.income+cashOut-spent-saved-extra-debt};
 }
 function openReport(P,fresh){
@@ -798,9 +867,9 @@ function openReport(P,fresh){
  const verdict=P.isCur?(S.left<0?`صرفت أكثر من الراتب بـ${fmt(-S.left)} درهم لحد الحين.`:`باقي لك ${fmt(S.left)} درهم لين الراتب الجاي، وباقي تحوّل ${fmt(Math.max(0,S.planSave-S.saved))} للتوفير.`):S.left<0?`صرفت أكثر من الدخل بـ${fmt(-S.left)} درهم. الشهر الجاي خفف الطلعات والاستثنائي.`
   :S.saved>=S.planSave&&S.planSave>0?(S.left>0?`كفو! وفّرت كل المخطط، وباقي لك ${fmt(S.left)}. حوّلها للتوفير قبل ما تنصرف.`:'كفو! وفّرت كل المخطط هالشهر.')
   :S.left>0?`باقي لك ${fmt(S.left)} درهم. حوّلها للتوفير قبل ما تنصرف.`:'خلصت الراتب على قد الخطة.';
- const over=CATS.filter(c=>c.g!=='save'&&c.g!=='extra'&&c.g!=='cash'&&bud(c.id)>0&&(S.t[c.id]||0)>bud(c.id)).map(c=>({n:c.n,d:(S.t[c.id]||0)-bud(c.id)}));
- const top=[...S.ex].filter(e=>!SAVE_IDS.includes(e.cat)&&e.cat!=='cash'&&e.cat!=='cash_out').sort((a,b)=>b.amount-a.amount).slice(0,5);
- const gr=GROUPS.filter(g=>g[0]!=='extra'&&g[0]!=='cash').map(([g,gn,col])=>{const cs=CATS.filter(c=>c.g===g);const s=cs.reduce((a,c)=>a+(S.t[c.id]||0),0),b=cs.reduce((a,c)=>a+bud(c.id),0);
+ const over=CATS.filter(c=>c.g!=='save'&&c.g!=='extra'&&c.g!=='cash'&&!BILL_IDS.includes(c.id)&&bud(c.id)>0&&(S.t[c.id]||0)>bud(c.id)).map(c=>({n:c.n,d:(S.t[c.id]||0)-bud(c.id)}));
+ const top=[...S.ex].filter(e=>!SAVE_IDS.includes(e.cat)&&!BILL_IDS.includes(e.cat)&&e.cat!=='cash'&&e.cat!=='cash_out').sort((a,b)=>b.amount-a.amount).slice(0,5);
+ const gr=GROUPS.filter(g=>g[0]!=='extra'&&g[0]!=='cash').map(([g,gn,col])=>{const cs=CATS.filter(c=>c.g===g);const s=cs.reduce((a,c)=>a+useOf(c,P,S.t),0),b=cs.reduce((a,c)=>a+bud(c.id),0);
   return `<div class="rg"><div class="cl"><span>${gn}</span><span><b class="n">${fmt(s)}</b> من <span class="n">${fmt(b)}</span></span></div><div class="bar"><b style="width:${b?Math.min(100,s/b*100):0}%;background:${g==='save'?'var(--grn)':s>b?'var(--red)':col}"></b></div></div>`}).join('');
  $('rbody').innerHTML=`<p class="st" style="margin:0 0 8px">${esc(P.label)} · من ${esc(dLabel(P.start))} لين ${esc(endTxt)}</p>
  <div class="rhead ${S.left<0?'neg':'pos'}"><div class="l">${P.isCur?'باقي لحد الحين':'باقي آخر الشهر'}</div><strong class="n">${fmt(S.left)}</strong><p>${verdict}</p></div>
@@ -812,6 +881,7 @@ function openReport(P,fresh){
   <div><span>سداد ديون</span><b class="n">${fmt(S.debt)}</b></div>
   <div><span>حطيت في الكاش</span><b class="n">${fmt(S.t.cash||0)}</b></div>
   ${S.cashOut?`<div><span>سحبت من الكاش</span><b class="n">${fmt(S.cashOut)}</b></div>`:''}
+  ${bills.map(B=>{const st=billState(B);return `<div><span>محجوز ${esc(catOf(B.id).n)} (الدفعة ${esc(dLabel(st.next))})</span><span><b class="n">${fmt(Math.max(0,st.reserve))}</b> من <span class="n">${fmt(st.dueAmt)}</span></span></div>`}).join('')}
   <div><span>رصيد الكاش الحين</span><b class="n">${fmt(cashBal())}</b></div>
  </div>
  <div class="rsec">حسب القسم</div>${gr}
@@ -836,9 +906,9 @@ $('copy').addEventListener('click',async()=>{
 });
 
 /* budget editor */
-function dSum(){const s=num($('dsal').value)||0;let tot=0;for(const i of $('bl').querySelectorAll('input'))tot+=num(i.value)||0;const d=s-tot;
+function dSum(){const s=num($('dsal').value)||0;let tot=bills.reduce((a,B)=>a+share(B),0);for(const i of $('bl').querySelectorAll('input'))tot+=num(i.value)||0;const d=s-tot;
  $('dsum').innerHTML=`المجموع <b class="n">${fmt(tot)}</b> من <b class="n">${fmt(s)}</b>. `+(Math.round(d)===0?'<b class="g">الميزانية متوازنة ✓</b>':d>0?`باقي <b class="n">${fmt(d)}</b> بدون بند.`:`<b class="r">زايد <span class="n">${fmt(-d)}</span> عن الراتب.</b>`)}
-function fillDlg(sal,b){$('dsal').value=sal;$('bl').innerHTML=GROUPS.filter(x=>x[0]!=='extra').map(([g,gn])=>`<h4>${gn}</h4>`+CATS.filter(c=>c.g===g&&c.id!=='cash_out').map(c=>`<label>${c.n}<input type="text" inputmode="decimal" data-id="${c.id}" value="${b(c.id)}"></label>`).join('')).join('');dSum()}
+function fillDlg(sal,b){$('dsal').value=sal;$('bl').innerHTML=GROUPS.filter(x=>x[0]!=='extra').map(([g,gn])=>`<h4>${gn}</h4>`+CATS.filter(c=>c.g===g&&c.id!=='cash_out'&&!BILL_IDS.includes(c.id)).map(c=>`<label>${c.n}<input type="text" inputmode="decimal" data-id="${c.id}" value="${b(c.id)}"></label>`).join('')).join('');dSum()}
 const openDlg=()=>{fillDlg(cfg.salary,bud);$('dlg').showModal()};$('editb').addEventListener('click',openDlg);
 $('bl').addEventListener('input',dSum);$('dsal').addEventListener('input',dSum);
 $('dreset').addEventListener('click',()=>fillDlg(DEF_SAL,id=>catOf(id).b));
