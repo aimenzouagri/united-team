@@ -149,7 +149,8 @@ dialog::backdrop{background:#0009}
 .cg button{min-height:64px;background:var(--pan);border:2px solid transparent;display:grid;justify-items:center;align-content:center;gap:4px;padding:6px 4px;font-size:13px;line-height:1.25;text-align:center}
 .cg button i{width:10px;height:10px;border-radius:3px}
 .cg button[aria-pressed=true]{border-color:var(--sl);background:color-mix(in srgb,var(--sl) 14%,var(--bg));font-weight:600}
-.more{color:var(--sl);font-weight:600;min-height:44px;font-size:14px}
+.cgh{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--mut);margin-top:6px}
+.cgh:first-child{margin-top:0}
 .dchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .dchips button{min-height:44px;padding:0 16px;border-radius:999px;background:var(--pan);font-size:15px}
 .dchips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -263,7 +264,6 @@ dialog::backdrop{background:#0009}
   <div>
    <div class="lab">على أي بند؟</div>
    <div class="cg" id="cg"></div>
-   <button class="more" type="button" id="more">كل البنود</button>
   </div>
   <div>
    <div class="lab">متى؟</div>
@@ -505,10 +505,9 @@ function drawDebtSel(cur){const on=selCat==='debtpay';$('dbox').hidden=!on;if(!o
 
 /* add / edit sheet */
 let selCat='groc',showAll=false,editId=null,selDate=today();
+const PICK_ORDER=['home','baby','car','pers','extra','fixed','save'];
 function drawCats(){
- const ids=showAll?CATS.map(c=>c.id):[...new Set([...QUICK,selCat])];
- $('cg').innerHTML=ids.map(id=>`<button type="button" data-c="${id}" aria-pressed="${id===selCat}"><i style="background:${gOf(id)[2]}"></i>${catOf(id).n}</button>`).join('');
- $('more').textContent=showAll?'أقل':'كل البنود';
+ $('cg').innerHTML=PICK_ORDER.map(g=>{const G=GROUPS.find(x=>x[0]===g);return `<div class="cgh">${G[1]}</div>`+CATS.filter(c=>c.g===g).map(c=>`<button type="button" data-c="${c.id}" aria-pressed="${c.id===selCat}"><i style="background:${G[2]}"></i>${c.n}</button>`).join('')}).join('');
 }
 function drawDate(){for(const b of $('dch').querySelectorAll('button'))b.setAttribute('aria-pressed',daysAgo(+b.dataset.d)===selDate);$('dt').value=selDate}
 function openAdd(e,pre){
@@ -524,7 +523,7 @@ function openAdd(e,pre){
  snap();
 }
 $('cg').addEventListener('click',e=>{const b=e.target.closest('[data-c]');if(b){selCat=b.dataset.c;drawCats();drawDebtSel();snap()}});
-$('more').addEventListener('click',()=>{showAll=!showAll;drawCats();snap()});
+
 $('dch').addEventListener('click',e=>{const b=e.target.closest('[data-d]');if(b){selDate=daysAgo(+b.dataset.d);drawDate();snap()}});
 $('dt').addEventListener('change',()=>{if($('dt').value)selDate=$('dt').value;drawDate();snap()});
 $('addx').addEventListener('click',()=>$('add').close());
