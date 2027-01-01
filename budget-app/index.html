@@ -443,6 +443,7 @@ const CATS=[
  {id:'out',n:'طلعات ومطاعم',b:600,g:'pers'},
  {id:'clothes',n:'ملابس',b:0,g:'pers'},
  {id:'misc',n:'طوارئ ومتفرقات',b:400,g:'pers'},
+ {id:'other',n:'أخرى',b:0,g:'pers'},
  {id:'s_em',n:'صندوق الطوارئ',b:2200,g:'save'},
  {id:'s_girl',n:'حساب البنت',b:500,g:'save'},
  {id:'s_goal',n:'أهداف كبيرة',b:616,g:'save'},
@@ -505,7 +506,7 @@ function billState(B){
  return {paid,reserve,next,dueAmt,daysTo,short:Math.max(0,dueAmt-reserve-share(B)*salariesLeft),salariesLeft};
 }
 async function saveBills(l){
- if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'bills',salary:null,budgets:{list:l}});if(error)throw error}
+ if(mode==='sb')qUp('settings',{id:'bills',salary:null,budgets:{list:l}});
  else L.set('bud.bills',l);
  bills=mergeBills(l);render();
 }
@@ -522,12 +523,12 @@ function subscribe(){
  },()=>{clearTimeout(loadT);setSt('ما قدرنا نوصل للبيانات. سكّر الصفحة وافتحها بعد شوي.')});
 }
 async function saveExp(id,e){
- if(mode==='sb'){const row=toRow(e);const q=id?sb.from('expenses').upsert({id,...row}).select().single():sb.from('expenses').insert(row).select().single();const {data,error}=await q;if(error)throw error;putLocal('exp',fromRow(data));return data.id}
+ if(mode==='sb'){id=id||uid();const row={id,...toRow(e)};putLocal('exp',fromRow(row));qUp('expenses',row);return id}
  if(mode==='db'){const ref=id?db.collection('expenses').doc(id):db.collection('expenses').doc();await ref.set(e);return ref.id}
  const all=localAll().filter(x=>x.id!==id);id=id||Date.now().toString(36)+Math.random().toString(36).slice(2,7);all.push({id,...e});L.set('bud.exp',all);loadLocal();return id;
 }
-async function delExp(id){if(mode==='sb'){const {error}=await sb.from('expenses').delete().eq('id',id);if(error)throw error;dropLocal('exp',id);return}if(mode==='db')return db.collection('expenses').doc(id).delete();L.set('bud.exp',localAll().filter(e=>e.id!==id));loadLocal()}
-async function saveCfg(c){if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'budget',salary:c.salary,budgets:c.budgets});if(error)throw error;cfg=c;render();return}if(mode==='db')return db.doc('config/budget').set(c);L.set('bud.cfg',c);cfg=c;render()}
+async function delExp(id){if(mode==='sb'){dropLocal('exp',id);qDel('expenses',id);return}if(mode==='db')return db.collection('expenses').doc(id).delete();L.set('bud.exp',localAll().filter(e=>e.id!==id));loadLocal()}
+async function saveCfg(c){if(mode==='sb'){cfg=c;qUp('settings',{id:'budget',salary:c.salary,budgets:c.budgets});render();return}if(mode==='db')return db.doc('config/budget').set(c);L.set('bud.cfg',c);cfg=c;render()}
 const setSt=t=>$('st').textContent=t;
 
 /* salary cycles */
@@ -554,21 +555,59 @@ const inP=(P,d)=>d>=P.start&&(!P.end||d<P.end);
 function goToDate(d){const L=plist();if(!L.length){month=d.slice(0,7);return subscribe()}const i=L.findIndex(P=>inP(P,d));cyc=i<0?null:i;derive()}
 function payDue(){const L=plist();if(!L.length)return true;const P=L[L.length-1],td=today();return dayDiff(P.start,td)>=20&&dayDiff(td,P.expEnd)<=3}
 async function savePaydays(list){
- if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'paydays',salary:null,budgets:{list}});if(error)throw error}
+ if(mode==='sb')qUp('settings',{id:'paydays',salary:null,budgets:{list}});
  else L.set('bud.pay',list);
  paydays=list;cyc=null;derive();
 }
 
 /* supabase */
 const C=window.BUDGET_CONFIG||{};
-let sb=null;
+let sb=null,offline=false;
+/* offline: every change is applied here at once, saved in a queue on the phone, and sent when the internet is back */
+let queue=L.get('bud.q',[]);
+const uid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
+function qAdd(op){queue.push(op);L.set('bud.q',queue);saveCacheNow();flush()}
+const qUp=(table,row)=>qAdd({k:'up',table,row});
+const qDel=(table,id)=>qAdd({k:'del',table,id});
+let flushing=false;
+async function flush(){
+ if(flushing||!sb||!queue.length)return;flushing=true;
+ try{
+  while(queue.length){const op=queue[0];
+   const {error}=op.k==='up'?await sb.from(op.table).upsert(op.row):await sb.from(op.table).delete().eq('id',op.id);
+   if(error){if(/fetch|network|Failed|timeout/i.test(error.message||'')||!navigator.onLine)break;
+    if(/JWT|auth|401/i.test(error.message||'')){setNet();break}
+    console.warn('dropped',op,error)}
+   queue.shift();L.set('bud.q',queue)}
+ }catch{}finally{flushing=false;setNet()}
+}
+function setNet(){if(mode!=='sb')return;const n=queue.length;
+ setSt(!navigator.onLine||offline?(n?`بدون نت. في ${n} تغيير محفوظ على التلفون، بيترفع لما يرجع النت.`:'بدون نت. تقدر تسجل عادي، وبيترفع لما يرجع النت.'):n?`جاري رفع ${n} تغيير…`:'')}
+let cacheT=null;
+function saveCache(){if(mode!=='sb')return;clearTimeout(cacheT);cacheT=setTimeout(saveCacheNow,300)}
+function saveCacheNow(){if(mode==='sb')L.set('bud.sbc',{allExp,debts,cfg,paydays,bills,cashOpen})}
+addEventListener('pagehide',saveCacheNow);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveCacheNow()});
+function loadCache(){const c=L.get('bud.sbc',null);if(!c)return false;allExp=c.allExp||[];debts=c.debts||[];if(c.cfg)cfg=c.cfg;paydays=c.paydays||[];bills=mergeBills(c.bills);cashOpen=+c.cashOpen||0;applyQueue();derive();return true}
+function applyQueue(){for(const op of queue){
+ if(op.table==='expenses'){allExp=allExp.filter(e=>e.id!==(op.id||op.row.id));if(op.k==='up')allExp.push(fromRow(op.row))}
+ else if(op.table==='debts'){debts=debts.filter(d=>d.id!==(op.id||op.row.id));if(op.k==='up')debts.push(dFromRow(op.row))}
+ else if(op.table==='settings'&&op.k==='up')applySetting(op.row)}}
+function applySetting(r){
+ if(r.id==='budget')cfg={salary:+r.salary||DEF_SAL,budgets:{...(r.budgets||{})}};
+ else if(r.id==='bills')bills=mergeBills(r.budgets?.list);
+ else if(r.id==='cash')cashOpen=+r.budgets?.opening||0;
+ else if(r.id==='paydays')paydays=Array.isArray(r.budgets?.list)?r.budgets.list:[];}
+addEventListener('online',()=>{offline=false;if(mode==='sb'){setNet();flush().then(()=>loadAll()).then(()=>{if(!rt)live()}).catch(()=>{})}});
+addEventListener('offline',()=>{offline=true;setNet()});
+setInterval(()=>{if(mode==='sb'&&queue.length)flush()},20000);
 const toRow=e=>({amount:e.amount,cat:e.cat,note:e.note||'',date:e.date,month:e.month,at:e.at,debt_id:e.debtId||null});
 const fromRow=r=>{const e={id:r.id,amount:+r.amount,cat:r.cat,note:r.note||'',date:r.date,month:r.month,at:+r.at};if(r.debt_id)e.debtId=r.debt_id;return e};
 const dFromRow=r=>({id:r.id,name:r.name,total:+r.total,note:r.note||'',at:+r.at});
-function derive(){const P=curP();exps=allExp.filter(e=>inP(P,e.date));savAll=allExp.filter(e=>ALL_IDS.includes(e.cat));render()}
+function derive(){const P=curP();exps=allExp.filter(e=>inP(P,e.date));savAll=allExp.filter(e=>ALL_IDS.includes(e.cat));render();saveCache()}
 function putLocal(k,x){if(k==='exp'){allExp=allExp.filter(e=>e.id!==x.id);allExp.push(x);derive()}else{debts=debts.filter(d=>d.id!==x.id);debts.push(x);render()}}
 function dropLocal(k,id){if(k==='exp'){allExp=allExp.filter(e=>e.id!==id);derive()}else{debts=debts.filter(d=>d.id!==id);render()}}
 async function loadAll(){
+ await flush();
  const [e,d,c]=await Promise.all([sb.from('expenses').select('*').limit(10000),sb.from('debts').select('*'),sb.from('settings').select('*')]);
  const err=e.error||d.error||c.error;if(err)throw err;
  allExp=e.data.map(fromRow);debts=d.data.map(dFromRow);
@@ -577,7 +616,7 @@ async function loadAll(){
  cashOpen=+cc?.budgets?.opening||0;
  if(cb)cfg={salary:+cb.salary||DEF_SAL,budgets:{...(cb.budgets||{})}};
  paydays=Array.isArray(cp?.budgets?.list)?cp.budgets.list:[];
- setSt('');derive();
+ applyQueue();offline=false;setNet();derive();saveCache();
 }
 let rt=null;
 function live(){
@@ -586,7 +625,8 @@ function live(){
   const t=p.table,del=p.eventType==='DELETE',r=del?p.old:p.new;
   if(t==='expenses')del?dropLocal('exp',r.id):putLocal('exp',fromRow(r));
   else if(t==='debts')del?dropLocal('debt',r.id):putLocal('debt',dFromRow(r));
-  else if(t==='settings'&&!del&&r.id==='budget'){cfg={salary:+r.salary||DEF_SAL,budgets:{...(r.budgets||{})}};derive()}
+  if(t==='settings')saveCache();
+  if(t==='settings'&&!del&&r.id==='budget'){cfg={salary:+r.salary||DEF_SAL,budgets:{...(r.budgets||{})}};derive()}
   else if(t==='settings'&&!del&&r.id==='bills'){bills=mergeBills(r.budgets?.list);render()}
   else if(t==='settings'&&!del&&r.id==='cash'){cashOpen=+r.budgets?.opening||0;render()}
   else if(t==='settings'&&!del&&r.id==='paydays'){paydays=Array.isArray(r.budgets?.list)?r.budgets.list:[];derive()}
@@ -594,7 +634,7 @@ function live(){
 }
 async function startSb(){
  $('login').hidden=true;mode='sb';$('logout').hidden=false;setSt('جاري تحميل البيانات…');
- try{await loadAll()}catch(err){setSt('ما قدرنا نوصل للبيانات. تأكد من الإنترنت.');return}
+ try{await loadAll()}catch(err){if(loadCache()){offline=true;setNet();$('fab').disabled=false;return}setSt('ما قدرنا نوصل للبيانات. أول مرة لازم يكون في نت.');return}
  live();$('fab').disabled=false;
 }
 document.addEventListener('visibilitychange',()=>{if(mode==='sb'&&document.visibilityState==='visible')loadAll().catch(()=>{})});
@@ -607,7 +647,7 @@ $('lf').addEventListener('submit',async ev=>{
  try{localStorage.setItem('bud.em',em)}catch{}
  $('lpw').value='';startSb();
 });
-$('logout').addEventListener('click',async()=>{await sb.auth.signOut();location.reload()});
+$('logout').addEventListener('click',async()=>{if(queue.length&&!confirm(`في ${queue.length} تغيير ما انرفع لسا. لو طلعت بينضاع. متأكد؟`))return;await sb.auth.signOut();['bud.sbc','bud.q'].forEach(k=>localStorage.removeItem(k));location.reload()});
 function failMsg(err){if(mode==='sb'&&err){if(/JWT|auth|401|row-level/i.test(err.message||''))return 'انتهت الجلسة. سكّر التطبيق وافتحه وادخل الرمز مرة ثانية.';return 'ما انحفظ. تأكد من الإنترنت وجرب مرة ثانية.'}if(err?.code==='invalid_argument'){canWrite=false;$('fab').disabled=true;return 'ما عندك صلاحية تعدل على هالميزانية.'}if(err?.code==='quota_exceeded')return 'المساحة امتلت. احذف مصاريف قديمة.';return 'ما انحفظ. جرب مرة ثانية.'}
 
 /* navigation */
@@ -730,11 +770,11 @@ function subDebts(){
  db.collection('debts').onSnapshot(s=>{debts=s.docs.map(d=>({id:d.id,...d.data()}));render()},()=>{});
 }
 async function saveDebt(id,d){
- if(mode==='sb'){const row={name:d.name,total:d.total,note:d.note,at:d.at};const q=id?sb.from('debts').upsert({id,...row}).select().single():sb.from('debts').insert(row).select().single();const {data,error}=await q;if(error)throw error;putLocal('debt',dFromRow(data));return}
+ if(mode==='sb'){const row={id:id||uid(),name:d.name,total:d.total,note:d.note,at:d.at};putLocal('debt',dFromRow(row));qUp('debts',row);return}
  if(mode==='db'){const ref=id?db.collection('debts').doc(id):db.collection('debts').doc();await ref.set(d);return}
  const all=L.get('bud.debts',[]).filter(x=>x.id!==id);all.push({id:id||Date.now().toString(36)+Math.random().toString(36).slice(2,6),...d});L.set('bud.debts',all);loadLocal();
 }
-async function delDebt(id){if(mode==='sb'){const {error}=await sb.from('debts').delete().eq('id',id);if(error)throw error;dropLocal('debt',id);return}if(mode==='db')return db.collection('debts').doc(id).delete();L.set('bud.debts',L.get('bud.debts',[]).filter(x=>x.id!==id));loadLocal()}
+async function delDebt(id){if(mode==='sb'){dropLocal('debt',id);qDel('debts',id);return}if(mode==='db')return db.collection('debts').doc(id).delete();L.set('bud.debts',L.get('bud.debts',[]).filter(x=>x.id!==id));loadLocal()}
 let dEdit=null;
 function openDebt(d){if(!canWrite)return;dEdit=d?.id||null;$('ddt').textContent=d?'تعديل الدين':'دين جديد';$('dname').value=d?.name||'';$('dtotal').value=d?String(d.total):'';$('dnote').value=d?.note||'';$('ddel').hidden=!d;$('ddel').classList.remove('sure');$('ddel').textContent='احذف الدين';$('ddlg').showModal();if(!d)setTimeout(()=>$('dname').focus(),60)}
 $('adddebt').addEventListener('click',()=>openDebt());
@@ -755,7 +795,8 @@ function drawDebtSel(cur){const on=selCat==='debtpay';$('dbox').hidden=!on;if(!o
 /* add / edit sheet */
 let selCat='groc',showAll=false,editId=null,selDate=today();
 const PICK_ORDER=['home','baby','car','pers','extra','cash','fixed','save'];
-function drawCats(){
+function notePh(){const o=selCat==='other';$('note2').placeholder=o?'شو كان المصروف؟ (لازم تكتبه)':'ملاحظة (اختياري): لولو، أدنوك…'}
+function drawCats(){notePh();
  $('cg').innerHTML=PICK_ORDER.map(g=>{const G=GROUPS.find(x=>x[0]===g);return `<div class="cgh">${G[1]}</div>`+CATS.filter(c=>c.g===g).map(c=>`<button type="button" data-c="${c.id}" aria-pressed="${c.id===selCat}"><i style="background:${G[2]}"></i>${c.n}</button>`).join('')}).join('');
 }
 function drawDate(){for(const b of $('dch').querySelectorAll('button'))b.setAttribute('aria-pressed',daysAgo(+b.dataset.d)===selDate);$('dt').value=selDate}
@@ -788,6 +829,7 @@ $('f').addEventListener('submit',async ev=>{
  if(!(a>0)){$('amt').focus();toast('اكتب المبلغ أول');return}
  const old=editId?exps.find(z=>z.id===editId):null;
  const e={amount:Math.round(a*100)/100,cat:selCat,note:$('note2').value.trim().slice(0,120),date:selDate,month:selDate.slice(0,7),at:old?.at||Date.now()};
+ if(selCat==='other'&&!e.note){$('note2').focus();toast('اكتب شو كان المصروف');return}
  if(selCat==='cash_out'){const avail=cashBal()+(old?.cat==='cash_out'?+old.amount:0)-(old?.cat==='cash'?+old.amount:0);if(e.amount>avail){toast(`الكاش ما يكفي. الرصيد ${fmt(Math.max(0,avail))} درهم`);return}}
  if(selCat==='debtpay'){if(!$('dsel').value){toast('اختار الدين أول');return}e.debtId=$('dsel').value}
  $('go').disabled=true;
@@ -834,7 +876,7 @@ $('pf').addEventListener('submit',async ev=>{ev.preventDefault();
 
 /* cash actions */
 async function saveCashOpen(v){
- if(mode==='sb'){const {error}=await sb.from('settings').upsert({id:'cash',salary:null,budgets:{opening:v}});if(error)throw error}
+ if(mode==='sb')qUp('settings',{id:'cash',salary:null,budgets:{opening:v}});
  else L.set('bud.cashopen',v);
  cashOpen=v;render();
 }
@@ -938,8 +980,10 @@ if(hot?.ready)hot.ready(restore);
  const local=()=>{mode='local';setSt('البيانات محفوظة على هالجهاز بس.');loadLocal();$('fab').disabled=false};
  if(C.url&&C.key&&window.supabase){
   sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
-  const {data}=await sb.auth.getSession();
+  let data={};try{data=(await sb.auth.getSession()).data||{}}catch{}
   if(data.session)return startSb();
+  const hadSession=Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k));
+  if(hadSession&&L.get('bud.sbc',null)&&!navigator.onLine){$('login').hidden=true;mode='sb';$('logout').hidden=false;loadCache();offline=true;setNet();$('fab').disabled=false;return}
   setSt('');$('login').hidden=false;if(C.email)$('lem').hidden=true;else{try{$('lem').value=localStorage.getItem('bud.em')||''}catch{}}setTimeout(()=>($('lem').value||C.email?$('lpw'):$('lem')).focus(),50);return;
  }
  if(!window.claude?.use)return local();
