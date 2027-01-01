@@ -567,6 +567,8 @@ const C=window.BUDGET_CONFIG||{};
 let sb=null,offline=false;
 /* offline: every change is applied here at once, saved in a queue on the phone, and sent when the internet is back */
 let queue=L.get('bud.q',[]);
+const withT=(p,ms)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
+function showCached(){if(mode==='sb')return true;if(!L.get('bud.sbc',null))return false;$('login').hidden=true;mode='sb';$('logout').hidden=false;loadCache();$('fab').disabled=false;setSt('جاري التحديث…');return true}
 const uid=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16));
 function qAdd(op){queue.push(op);L.set('bud.q',queue);saveCacheNow();flush()}
 const qUp=(table,row)=>qAdd({k:'up',table,row});
@@ -576,8 +578,8 @@ async function flush(){
  if(flushing||!sb||!queue.length)return;flushing=true;
  try{
   while(queue.length){const op=queue[0];
-   const {error}=op.k==='up'?await sb.from(op.table).upsert(op.row):await sb.from(op.table).delete().eq('id',op.id);
-   if(error){if(/fetch|network|Failed|timeout/i.test(error.message||'')||!navigator.onLine)break;
+   let error;try{({error}=await withT(op.k==='up'?sb.from(op.table).upsert(op.row):sb.from(op.table).delete().eq('id',op.id),12000))}catch(x){error=x}
+   if(error){if(/fetch|network|Failed|timeout|Load failed/i.test(error.message||'')||!navigator.onLine){offline=true;break}
     if(/JWT|auth|401/i.test(error.message||'')){setNet();break}
     console.warn('dropped',op,error)}
    queue.shift();L.set('bud.q',queue)}
@@ -610,7 +612,7 @@ function putLocal(k,x){if(k==='exp'){allExp=allExp.filter(e=>e.id!==x.id);allExp
 function dropLocal(k,id){if(k==='exp'){allExp=allExp.filter(e=>e.id!==id);derive()}else{debts=debts.filter(d=>d.id!==id);render()}}
 async function loadAll(){
  await flush();
- const [e,d,c]=await Promise.all([sb.from('expenses').select('*').limit(10000),sb.from('debts').select('*'),sb.from('settings').select('*')]);
+ const [e,d,c]=await withT(Promise.all([sb.from('expenses').select('*').limit(10000),sb.from('debts').select('*'),sb.from('settings').select('*')]),10000);
  const err=e.error||d.error||c.error;if(err)throw err;
  allExp=e.data.map(fromRow);debts=d.data.map(dFromRow);
  const cb=c.data.find(r=>r.id==='budget'),cp=c.data.find(r=>r.id==='paydays'),cc=c.data.find(r=>r.id==='cash'),cbl=c.data.find(r=>r.id==='bills');
@@ -635,10 +637,12 @@ function live(){
  }).subscribe();
 }
 async function startSb(){
- $('login').hidden=true;mode='sb';$('logout').hidden=false;setSt('جاري تحميل البيانات…');
- try{await loadAll()}catch(err){if(loadCache()){offline=true;setNet();$('fab').disabled=false;return}setSt('ما قدرنا نوصل للبيانات. أول مرة لازم يكون في نت.');return}
- live();$('fab').disabled=false;
+ if(!showCached()){$('login').hidden=true;mode='sb';$('logout').hidden=false;setSt('جاري تحميل البيانات…')}
+ try{await loadAll()}catch(err){if(L.get('bud.sbc',null)){offline=true;setNet();$('fab').disabled=false;return}setSt('ما قدرنا نوصل للبيانات. أول مرة لازم يكون في نت.');return}
+ if(!rt)live();$('fab').disabled=false;
 }
+/* keep trying quietly while there is no internet */
+setInterval(()=>{if(mode==='sb'&&offline&&document.visibilityState==='visible')loadAll().then(()=>{if(!rt)live()}).catch(()=>{})},15000);
 document.addEventListener('visibilitychange',()=>{if(mode==='sb'&&document.visibilityState==='visible')loadAll().catch(()=>{})});
 $('lf').addEventListener('submit',async ev=>{
  ev.preventDefault();$('lerr').textContent='';$('lgo').disabled=true;
@@ -990,10 +994,12 @@ if(hot?.ready)hot.ready(restore);
  const local=()=>{mode='local';setSt('البيانات محفوظة على هالجهاز بس.');loadLocal();$('fab').disabled=false};
  if(C.url&&C.key&&window.supabase){
   sb=window.supabase.createClient(C.url,C.key,{auth:{persistSession:true,autoRefreshToken:true}});
-  let data={};try{data=(await sb.auth.getSession()).data||{}}catch{}
-  if(data.session)return startSb();
   const hadSession=Object.keys(localStorage).some(k=>/^sb-.*-auth-token$/.test(k));
-  if(hadSession&&L.get('bud.sbc',null)&&!navigator.onLine){$('login').hidden=true;mode='sb';$('logout').hidden=false;loadCache();offline=true;setNet();$('fab').disabled=false;return}
+  if(hadSession)showCached();
+  let data={},aerr=null;try{const r=await withT(sb.auth.getSession(),6000);data=r.data||{};aerr=r.error}catch(x){aerr=x}
+  if(data.session)return startSb();
+  if(mode==='sb'&&(aerr||!navigator.onLine)){offline=true;setNet();return}
+  if(mode==='sb'){mode=null;$('fab').disabled=true}
   setSt('');$('login').hidden=false;if(C.email)$('lem').hidden=true;else{try{$('lem').value=localStorage.getItem('bud.em')||''}catch{}}setTimeout(()=>($('lem').value||C.email?$('lpw'):$('lem')).focus(),50);return;
  }
  if(!window.claude?.use)return local();
