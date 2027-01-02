@@ -430,6 +430,9 @@ const CATS=[
  {id:'phone',n:'التلفونات',b:100,g:'fixed'},
  {id:'parking',n:'باركينج البيت',b:67,g:'fixed'},
  {id:'iqama',n:'إقامة وتأمين',b:0,g:'fixed'},
+ {id:'catfood',n:'أكل القطة',b:0,g:'cat'},
+ {id:'catsand',n:'رمل القطة',b:0,g:'cat'},
+ {id:'catvet',n:'بيطري وأدوية القطة',b:0,g:'cat'},
  {id:'fuel',n:'البترول',b:700,g:'car'},
  {id:'darb',n:'درب',b:0,g:'car'},
  {id:'fines',n:'مخالفات',b:0,g:'car'},
@@ -454,7 +457,7 @@ const CATS=[
  {id:'cash',n:'حطيت في الكاش',b:0,g:'cash'},
  {id:'cash_out',n:'سحبت من الكاش',b:0,g:'cash'}
 ];
-const GROUPS=[['fixed','الأساسيات','#2e6f8e'],['car','السيارة','#6b5ca5'],['home','البيت','#c2620a'],['baby','البنت','#c2417a'],['pers','شخصي وعائلي','#3d7f8a'],['save','التوفير','#1d7a46'],['extra','استثنائي وديون','#8a3b2e'],['inc','دخل زيادة','#1d7a46'],['cash','الكاش المخبّى','#a07c1c']];
+const GROUPS=[['fixed','الأساسيات','#2e6f8e'],['car','السيارة','#6b5ca5'],['home','البيت','#c2620a'],['baby','البنت','#c2417a'],['pers','شخصي وعائلي','#3d7f8a'],['cat','القطة','#9a6b3f'],['save','التوفير','#1d7a46'],['extra','استثنائي وديون','#8a3b2e'],['inc','دخل زيادة','#1d7a46'],['cash','الكاش المخبّى','#a07c1c']];
 const QUICK=['groc','fuel','milk','diap','out','extra'];
 const MN=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
 const DEF_SAL=15000;
@@ -712,7 +715,7 @@ function render(){
 
  $('cats').innerHTML=GROUPS.map(([g,gn,col])=>{if(g==='cash')return `<div class="grp"><div class="gh"><h3><i style="background:${col}"></i>${gn}</h3><span>الرصيد <b class="n">${fmt(cashBal())}</b></span></div><div class="cat"><div class="cl"><span>حطيت هالشهر</span><span class="rem n">${fmt(t.cash||0)}</span></div></div><div class="cat"><div class="cl"><span>سحبت هالشهر</span><span class="rem n">${fmt(t.cash_out||0)}</span></div><small>اللي تسحبه يرجع لمصروف الشهر.</small></div></div>`;const cs=CATS.filter(c=>c.g===g);
   const gs=cs.reduce((a,c)=>a+useOf(c,P,t),0),gb=cs.reduce((a,c)=>a+bud(c.id),0);
-  return `<div class="grp"><div class="gh"><h3><i style="background:${col}"></i>${gn}</h3><span>${g==='extra'||g==='inc'?`<span class="n">${fmt(gs)}</span> هالشهر`:`<span class="n">${fmt(gs)}</span> من <span class="n">${fmt(gb)}</span>`}</span></div>`+cs.map(c=>{
+  return `<div class="grp"><div class="gh"><h3><i style="background:${col}"></i>${gn}</h3><span>${g==='extra'||g==='inc'||!gb?`<span class="n">${fmt(gs)}</span> هالشهر`:`<span class="n">${fmt(gs)}</span> من <span class="n">${fmt(gb)}</span>`}</span></div>`+cs.map(c=>{
    if(BILL_IDS.includes(c.id))return billRow(c);
    const s=t[c.id]||0,b=bud(c.id),save=g==='save';
    if(c.id==='income')return `<div class="cat"><div class="cl"><span>${c.n}</span><span class="rem">+<span class="n">${fmt(s)}</span></span></div><small>فلوس جت من برا الراتب. تنضاف للباقي.</small></div>`;
@@ -802,7 +805,7 @@ function drawDebtSel(cur){const on=selCat==='debtpay';$('dbox').hidden=!on;if(!o
 
 /* add / edit sheet */
 let selCat='groc',showAll=false,editId=null,selDate=today();
-const PICK_ORDER=['home','baby','car','pers','extra','inc','cash','fixed','save'];
+const PICK_ORDER=['home','baby','cat','car','pers','extra','inc','cash','fixed','save'];
 function notePh(){const P={other:'شو كان المصروف؟ (لازم تكتبه)',income:'من وين جت الفلوس؟ مثلًا: مكافأة، بيع',deduct:'سبب الخصم؟ مثلًا: غياب، سلفة'};$('note2').placeholder=P[selCat]||'ملاحظة (اختياري): لولو، أدنوك…'}
 function drawCats(){notePh();
  $('cg').innerHTML=PICK_ORDER.map(g=>{const G=GROUPS.find(x=>x[0]===g);return `<div class="cgh">${G[1]}</div>`+CATS.filter(c=>c.g===g).map(c=>`<button type="button" data-c="${c.id}" aria-pressed="${c.id===selCat}"><i style="background:${G[2]}"></i>${c.n}</button>`).join('')}).join('');

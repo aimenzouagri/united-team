@@ -1,5 +1,5 @@
 // يخلي التطبيق يفتح ويشتغل حتى بدون نت. التغييرات تنحفظ على التلفون وتترفع لما يرجع النت.
-const CACHE = 'budget-v11';
+const CACHE = 'budget-v12';
 const SB = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.99.3/dist/umd/supabase.js';
 const SHELL = ['./', 'index.html', 'config.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png', SB];
 self.addEventListener('install', e => {
