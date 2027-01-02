@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ميزانية البيت</title>
-<meta name="theme-color" content="#2e6f8e">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ميزانيتنا">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -164,8 +165,8 @@ dialog::backdrop{background:#0009}
 .dchips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .dchips input{height:44px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;font-size:15px}
 .fld{width:100%;height:50px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:16px;padding:0 14px}
-.save{min-height:56px;background:var(--sl);color:var(--on);font-size:18px;font-weight:700;border-radius:14px}
-.save:disabled{opacity:.5}
+button.save{min-height:56px;background:var(--sl);color:var(--on);font-size:18px;font-weight:700;border-radius:14px}
+button.save:disabled{opacity:.5}
 .delx{min-height:48px;color:var(--red);font-weight:600}
 .delx.sure{background:var(--red);color:#fff}
 /* budget editor */
@@ -218,6 +219,126 @@ dialog::backdrop{background:#0009}
 #toast.on{opacity:1;transform:none;pointer-events:auto}
 #toast button{color:var(--sl);font-weight:700;min-height:40px;padding:0 6px;filter:brightness(1.4)}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
+/* ===== Liquid glass (Apple-style) ===== */
+:root{
+--bg:light-dark(#f2f2f7,#000);--ink:light-dark(#000,#fff);--mut:light-dark(#3c3c4399,#ebebf599);
+--sl:light-dark(#007aff,#0a84ff);--slx:light-dark(#0062cc,#409cff);--on:#fff;
+--red:light-dark(#ff3b30,#ff453a);--grn:light-dark(#34c759,#30d158);--amb:light-dark(#ff9500,#ff9f0a);--gold:light-dark(#c69214,#ffd60a);
+--line:light-dark(#3c3c4324,#54545866);--pan:light-dark(#7676801f,#7676803d);--card:transparent;
+--glass:light-dark(#ffffff8c,#1c1c1e8c);--glass2:light-dark(#ffffffb8,#2c2c2ec7);
+--edge:light-dark(#ffffffcc,#ffffff26);--hi:light-dark(#ffffffe6,#ffffff2e);
+--shadow:light-dark(0 8px 32px #1f26470f,0 8px 32px #0006);
+--blur:blur(28px) saturate(190%);
+--r:26px}
+body{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Arabic",system-ui,"IBM Plex Sans Arabic",sans-serif;background:var(--bg);-webkit-font-smoothing:antialiased;letter-spacing:-.01em}
+body::before{content:"";position:fixed;inset:-10%;z-index:-1;pointer-events:none;
+ background:
+ radial-gradient(40% 35% at 85% 8%,light-dark(#7fb8ff,#0a3d91) 0,transparent 70%),
+ radial-gradient(38% 32% at 10% 30%,light-dark(#c9a7ff,#3b1a7a) 0,transparent 70%),
+ radial-gradient(45% 35% at 90% 60%,light-dark(#8ff0d9,#04564a) 0,transparent 70%),
+ radial-gradient(40% 30% at 15% 88%,light-dark(#ffc2d6,#6b1240) 0,transparent 70%),
+ var(--bg);filter:light-dark(saturate(1.05),saturate(1.1))}
+.big,.tile strong,.hrow strong,.mstats strong,.cashc strong,.dsumc strong,.rhead strong,.amt input{font-family:ui-rounded,"SF Pro Rounded",-apple-system,system-ui,sans-serif;letter-spacing:-.02em}
+/* the glass material */
+.tile,.mot,.cashc,.payc,.grp,.debt,.dsumc,.alert,.empty,.tips,.rows,.over-note,.mn,.rhead,.dsum,#toast,nav .in{
+ background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);
+ border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi),var(--shadow)}
+.tile,.mot,.cashc,.payc,.grp,.debt,.dsumc,.empty,.tips,.rows{border-radius:var(--r)}
+/* header: large title */
+header{padding-top:calc(18px + env(safe-area-inset-top))}
+h1{font-size:clamp(30px,8.5vw,34px);font-weight:800;letter-spacing:-.03em}
+.mn{padding:4px;border-radius:999px}
+.mn button{background:var(--glass2);box-shadow:inset 0 1px 0 var(--hi)}
+h2{font-size:22px;font-weight:700;letter-spacing:-.02em}
+.sh button{color:var(--sl)}
+/* hero: tinted glass card */
+.hero{position:relative;overflow:hidden;border-radius:30px;padding:24px 22px 20px;
+ background:linear-gradient(135deg,light-dark(#2f8bff,#0a6cff) 0%,light-dark(#5856d6,#4b3fd1) 100%);
+ box-shadow:inset 0 1px 0 #ffffff66,inset 0 -1px 0 #0000001a,0 18px 40px light-dark(#3a5bff40,#0009)}
+.hero::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+ background:radial-gradient(120% 60% at 20% -10%,#ffffff59,transparent 55%),radial-gradient(80% 50% at 110% 110%,#ffffff26,transparent 60%)}
+.hero>*{position:relative}
+.hero.neg{background:linear-gradient(135deg,#ff453a,#ff2d55)}
+.hero .big{font-weight:700}
+.track{background:#ffffff38;height:8px}
+.track b{background:#fff;box-shadow:0 0 12px #ffffff99}
+/* tiles */
+.tile{padding:16px 18px}
+.tile strong{font-size:28px;font-weight:700}
+/* motivation */
+.mot{padding:18px 20px}
+.mh{color:var(--grn)}.mh b{background:var(--grn);color:#fff}
+.gb{background:var(--pan);height:10px}.gb b{background:linear-gradient(90deg,var(--grn),light-dark(#30b0c7,#40c8e0))}
+/* cash */
+.cashc{padding:18px 20px 14px}
+.cashc .mh{color:var(--gold)!important}
+.cashc .da .pay{background:var(--gold);color:light-dark(#fff,#000);box-shadow:inset 0 1px 0 #ffffff59}
+.cashc .pay2{border:0;background:color-mix(in srgb,var(--gold) 18%,transparent);color:var(--gold)}
+/* payday */
+.payc{padding:16px 18px}
+.payc button{background:var(--amb);border-radius:999px;box-shadow:inset 0 1px 0 #ffffff59}
+/* buttons: capsules */
+.da button,.empty button,button.save,.btn2,#login button,.payc button,.delx,.ghost{border-radius:999px}
+.da .pay,.empty button,button.save{background:var(--sl);color:#fff;box-shadow:inset 0 1px 0 #ffffff4d,0 6px 16px light-dark(#007aff33,#0007)}
+.btn2{border:0;background:color-mix(in srgb,var(--sl) 14%,var(--glass));color:var(--sl);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);box-shadow:inset 0 1px 0 var(--hi)}
+button{transition:transform .18s cubic-bezier(.3,.7,.4,1.4),background-color .2s,opacity .2s}
+button:active:not(:disabled){transform:scale(.96)}
+/* alerts */
+.alert{border-radius:20px;border-inline-start:1px solid var(--edge);position:relative;padding:12px 14px 12px 14px;padding-inline-start:22px}
+.alert::before{content:"";position:absolute;inset-inline-start:10px;top:14px;bottom:14px;width:4px;border-radius:9px;background:var(--amb)}
+.alert.r::before{background:var(--red)}
+.alert.r{border-inline-start-color:var(--edge)}
+.over-note{border-radius:20px}
+/* lists: inset grouped */
+.rows{padding:2px 14px;overflow:hidden}
+.rows:empty{display:none}
+.row{border-bottom:.5px solid var(--line);min-height:62px}
+.row:last-child{border-bottom:0}
+.row:hover{background:none}
+.dot{border-radius:12px;box-shadow:inset 0 1px 0 #ffffff59,0 2px 6px #0000001f;background-image:linear-gradient(180deg,#ffffff38,#0000)!important;background-blend-mode:overlay}
+.day{border-bottom:.5px solid var(--line);padding:14px 2px 6px}
+.day:first-child{padding-top:10px}
+/* chips */
+.chips button,.dchips button{background:var(--glass);-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi)}
+.chips button[aria-pressed=true],.dchips button[aria-pressed=true]{background:var(--sl);color:#fff;border-color:transparent}
+/* budget groups */
+.grp{padding:6px 16px 12px}
+.cat{border-top:.5px solid var(--line)}
+.bar{background:var(--pan);height:7px}
+.bar b{background:var(--sl)}
+.debt{padding:16px 18px}
+/* bottom bar: floating glass capsule */
+nav{background:none;border:0;padding:0 14px calc(10px + env(safe-area-inset-bottom));pointer-events:none}
+nav .in{pointer-events:auto;border-radius:999px;padding:4px 8px;max-width:460px;background:var(--glass2)}
+nav button.tab{min-height:56px;font-size:11px;font-weight:500;border-radius:999px}
+nav button.tab[aria-current=page]{color:var(--sl);background:color-mix(in srgb,var(--sl) 12%,transparent)}
+.fab{width:58px;height:58px;margin-top:0;background:linear-gradient(180deg,light-dark(#2f8bff,#1a8cff),light-dark(#0062e0,#0060df));box-shadow:inset 0 1px 0 #ffffff80,inset 0 -2px 4px #0003,0 8px 20px light-dark(#007aff59,#0009)}
+body{padding-bottom:calc(104px + env(safe-area-inset-bottom))}
+/* sheets */
+dialog{background:var(--glass2);-webkit-backdrop-filter:blur(40px) saturate(190%);backdrop-filter:blur(40px) saturate(190%);border-radius:34px 34px 0 0;border:1px solid var(--edge);box-shadow:inset 0 1px 0 var(--hi),0 -10px 40px #0003}
+@media(min-width:700px){dialog{border-radius:34px}}
+dialog::backdrop{background:light-dark(#0003,#0007);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+.grab{background:var(--mut);opacity:.5;width:38px}
+.x{border-radius:999px;background:var(--pan);width:34px;height:34px;font-size:20px;display:grid;place-items:center}
+.amt{background:var(--pan);border-radius:22px}
+.cg button{background:var(--pan);border-radius:16px;border:1.5px solid transparent}
+.cg button[aria-pressed=true]{background:color-mix(in srgb,var(--sl) 16%,transparent);border-color:var(--sl);color:var(--ink)}
+.fld,.bl input,.sal,.dchips input{background:var(--pan);border:0;border-radius:14px}
+#login input{border-radius:16px}
+.dsum,.rhead{border-radius:18px}
+/* toast */
+#toast{background:light-dark(#1c1c1ee0,#f2f2f7e6);color:light-dark(#fff,#000);border-radius:999px;padding:10px 18px;border:1px solid #ffffff1f}
+#toast button{color:light-dark(#4da3ff,#0062cc);filter:none}
+/* login */
+#login{background:none}
+#login::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(160deg,#2f8bff,#5856d6 60%,#af52de)}
+#login form{background:#ffffff26;-webkit-backdrop-filter:var(--blur);backdrop-filter:var(--blur);border:1px solid #ffffff4d;box-shadow:inset 0 1px 0 #ffffff80,0 20px 50px #0003;border-radius:32px;padding:28px 22px}
+#login button{background:#fff;color:#0062e0}
+/* accessibility: solid surfaces when transparency is reduced */
+@media(prefers-reduced-transparency:reduce){
+ .tile,.mot,.cashc,.payc,.grp,.debt,.dsumc,.alert,.empty,.tips,.rows,.over-note,.mn,.rhead,.dsum,nav .in,dialog,.chips button,.dchips button,.btn2{background:light-dark(#fff,#1c1c1e);-webkit-backdrop-filter:none;backdrop-filter:none}
+ body::before{display:none}}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:active:not(:disabled){transform:none}}
 </style>
 </head>
 <body>
